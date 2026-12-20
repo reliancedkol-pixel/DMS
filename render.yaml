@@ -1,0 +1,56 @@
+# Render Blueprint: one click deploys the web app (static) + database gateway (Docker).
+# Render dashboard -> New -> Blueprint -> pick this repo.
+services:
+  - type: web
+    name: fmcg-dms-web
+    runtime: static
+    buildCommand: npm install --no-audit --no-fund && npm run build
+    staticPublishPath: ./dist
+    pullRequestPreviewsEnabled: false
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+      - key: VITE_DATABASE_GATEWAY_URL
+        sync: false   # https://fmcg-dms-gateway.onrender.com (after the gateway is live)
+    routes:
+      - type: rewrite          # SPA routing
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+
+  - type: web
+    name: fmcg-dms-gateway
+    runtime: docker
+    dockerfilePath: ./services/database-gateway/Dockerfile
+    dockerContext: ./services/database-gateway
+    healthCheckPath: /health
+    plan: free        # free tier sleeps; .github/workflows/render-keepalive.yml pings it
+    numInstances: 1   # job queue is single-process: keep at 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "8787"
+      - key: ARCHIVE_BUCKET
+        value: platform-database-archives
+      - key: MAX_BACKUP_BYTES
+        value: "536870912"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false   # exact web origin, e.g. https://fmcg-dms-web.onrender.com
+      - key: DB_VAULT_KEY
+        generateValue: false
+        sync: false   # openssl rand -hex 32 (install.sh prints one). BACK IT UP.
